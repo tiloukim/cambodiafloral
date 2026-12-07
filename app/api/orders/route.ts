@@ -226,8 +226,9 @@ export async function POST(req: Request) {
     recipientAddress: body.recipient_address,
     recipientCity: body.recipient_city,
     total,
-    items: body.items.map((i: { sku?: string; title: string; quantity: number }) => ({
+    items: body.items.map((i: { sku?: string; product_id?: string; title: string; quantity: number }) => ({
       sku: i.sku,
+      productId: i.product_id,
       title: i.title,
       quantity: i.quantity,
     })),

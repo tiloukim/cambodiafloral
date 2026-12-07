@@ -32,7 +32,7 @@ interface OrderNotification {
   recipientAddress?: string
   recipientCity: string
   total: number
-  items: { sku?: string; title: string; quantity: number }[]
+  items: { sku?: string; productId?: string; title: string; quantity: number }[]
   deliveryDate?: string
   deliveryTime?: string
   deliveryNotes?: string
@@ -47,8 +47,18 @@ interface MessageNotification {
 }
 
 function formatOrderText(data: OrderNotification): string {
+  // Sent with parse_mode HTML, so customer-supplied text must be escaped or a
+  // stray "<" makes Telegram reject the whole message. The item ID links to
+  // the product page so the team can see which bouquet to make.
   const itemsList = data.items
-    .map(i => `  ${i.sku ? `[${i.sku}] ` : ''}${i.title} x${i.quantity}`)
+    .map(i => {
+      const sku = i.sku
+        ? i.productId
+          ? `<a href="${SITE_URL}/shop/${encodeURIComponent(i.productId)}">[${esc(i.sku)}]</a> `
+          : `[${esc(i.sku)}] `
+        : ''
+      return `  ${sku}${esc(i.title)} x${i.quantity}`
+    })
     .join('\n')
 
   const label = data.type === 'payment_confirmed' ? 'Payment Confirmed' : 'New Order'
@@ -56,22 +66,22 @@ function formatOrderText(data: OrderNotification): string {
   return [
     `${label} - #${data.orderId.slice(0, 8)}`,
     '',
-    `From: ${data.senderName} (${data.senderEmail})`,
-    data.senderPhone ? `Phone: ${data.senderPhone}` : '',
+    `From: ${esc(data.senderName)} (${esc(data.senderEmail)})`,
+    data.senderPhone ? `Phone: ${esc(data.senderPhone)}` : '',
     '',
     'Deliver To:',
-    `Name: ${data.recipientName}`,
-    data.recipientAddress ? `Address: ${data.recipientAddress}, ${data.recipientCity}` : `City: ${data.recipientCity}`,
-    data.recipientPhone ? `Phone: ${data.recipientPhone}` : '',
+    `Name: ${esc(data.recipientName)}`,
+    data.recipientAddress ? `Address: ${esc(data.recipientAddress)}, ${esc(data.recipientCity)}` : `City: ${esc(data.recipientCity)}`,
+    data.recipientPhone ? `Phone: ${esc(data.recipientPhone)}` : '',
     data.deliveryDate ? `Date: ${formatShopDate(data.deliveryDate)} (${SHOP_TIME_ZONE_LABEL})` : '',
-    data.deliveryTime ? `Time: ${data.deliveryTime} (${SHOP_TIME_ZONE_LABEL})` : '',
-    data.deliveryNotes ? `Note: ${data.deliveryNotes}` : '',
+    data.deliveryTime ? `Time: ${esc(data.deliveryTime)} (${SHOP_TIME_ZONE_LABEL})` : '',
+    data.deliveryNotes ? `Note: ${esc(data.deliveryNotes)}` : '',
     '',
     `Total: $${data.total.toFixed(2)}`,
     '',
     'Items:',
     itemsList,
-    data.cardMessage ? `\nCard Message: "${data.cardMessage}"` : '',
+    data.cardMessage ? `\nCard Message: "${esc(data.cardMessage)}"` : '',
   ].filter(Boolean).join('\n')
 }
 

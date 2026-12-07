@@ -88,7 +88,14 @@ function formatOrderText(data: OrderNotification): string {
 function formatOrderHTML(data: OrderNotification): string {
   const label = data.type === 'payment_confirmed' ? 'Payment Confirmed' : 'New Order'
   const itemsHTML = data.items
-    .map(i => `<li>${i.sku ? `<code>[${i.sku}]</code> ` : ''}${i.title} x${i.quantity}</li>`)
+    .map(i => {
+      const sku = i.sku
+        ? i.productId
+          ? `<a href="${SITE_URL}/shop/${encodeURIComponent(i.productId)}" style="color:#EC4899;"><code>[${esc(i.sku)}]</code></a> `
+          : `<code>[${esc(i.sku)}]</code> `
+        : ''
+      return `<li>${sku}${esc(i.title)} x${i.quantity}</li>`
+    })
     .join('')
 
   return `

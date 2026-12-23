@@ -66,6 +66,9 @@ export interface Order {
   review_requested_at: string | null
   payment_fee: number | null
   payment_net: number | null
+  paypal_order_id?: string | null
+  payment_error?: string | null
+  payment_error_at?: string | null
   cogs?: number
   fee?: number
   feeEstimated?: boolean

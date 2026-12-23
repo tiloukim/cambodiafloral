@@ -18,6 +18,17 @@ const DELIVERY_FEE = 5
 const FREE_DELIVERY_THRESHOLD = 100
 const CITIES = ['Phnom Penh']
 
+/** Tell the server why a payment attempt ended, so the pending order explains itself. Fire-and-forget. */
+function reportPaymentEvent(orderId: string | null | undefined, type: 'cancel' | 'error', detail?: string) {
+  if (!orderId) return
+  fetch('/api/paypal/event', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ order_id: orderId, type, detail }),
+    keepalive: true,
+  }).catch(() => { /* logging must never disturb checkout */ })
+}
+
 export default function CheckoutPage() {
   return (
     <Suspense>
@@ -186,6 +197,8 @@ function CheckoutContent() {
         height: 50,
       },
       createOrder: async () => {
+        // Forget the previous attempt so errors below aren't logged against it
+        paypalRef.current?.removeAttribute('data-order-id')
         const f = formRef.current
         // Validate
         if (!f.senderName || !f.senderEmail || !f.recipientName || !f.recipientPhone || !f.recipientAddress || !f.recipientCity) {
@@ -260,7 +273,7 @@ function CheckoutContent() {
         paypalRef.current?.setAttribute('data-order-id', order_id)
         return ppData.id
       },
-      onApprove: async (data: { orderID: string }) => {
+      onApprove: async (data: { orderID: string }, actions: { restart?: () => Promise<void> }) => {
         const orderId = paypalRef.current?.getAttribute('data-order-id')
 
         const res = await fetch('/api/paypal/capture', {
@@ -272,18 +285,29 @@ function CheckoutContent() {
         if (res.ok) {
           clearCartRef.current()
           router.push(`/checkout/success?order=${orderId}`)
-        } else {
-          setError('Payment capture failed. Please contact support.')
-          setSubmitting(false)
+          return
         }
+
+        const body = await res.json().catch(() => ({}))
+        // Card or PayPal balance refused: PayPal's recommended recovery is to
+        // reopen the popup so the customer can pick another way to pay.
+        if (body.declined && actions?.restart) {
+          setError('Your payment method was declined. Please choose another card or payment method.')
+          return actions.restart()
+        }
+        setError('Payment capture failed. Please contact support.')
+        setSubmitting(false)
       },
       onCancel: () => {
+        reportPaymentEvent(paypalRef.current?.getAttribute('data-order-id'), 'cancel')
         setError('PayPal payment was cancelled.')
         setSubmitting(false)
       },
       onError: (err: unknown) => {
         console.error('PayPal error:', err)
-        setError(`PayPal error: ${err instanceof Error ? err.message : String(err)}`)
+        const message = err instanceof Error ? err.message : String(err)
+        reportPaymentEvent(paypalRef.current?.getAttribute('data-order-id'), 'error', message)
+        setError(`PayPal error: ${message}`)
         setSubmitting(false)
       },
     }).render(paypalRef.current!)

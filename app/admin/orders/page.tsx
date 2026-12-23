@@ -258,7 +258,19 @@ export default function AdminOrders() {
                       </tbody>
                     </table>
                   </td>
-                  <td data-label="Status"><OrderStatusBadge status={o.status} /></td>
+                  <td data-label="Status">
+                    <OrderStatusBadge status={o.status} />
+                    {o.status === 'pending' && (
+                      <div style={{ fontSize: 11, marginTop: 6, maxWidth: 220, lineHeight: 1.35, color: o.payment_error ? '#B91C1C' : '#7A5A6A' }}>
+                        {o.payment_error
+                          ? <>⚠️ {o.payment_error}</>
+                          : o.paypal_order_id ? 'PayPal opened, not paid yet' : 'Not paid'}
+                        {o.paypal_order_id && (
+                          <div className="admin-sub-text" style={{ fontFamily: 'monospace' }} title="Search this ID in your PayPal dashboard">PayPal {o.paypal_order_id}</div>
+                        )}
+                      </div>
+                    )}
+                  </td>
                   <td data-label="Tracking">
                     {o.tracking_number ? (
                       <span style={{ fontSize: 12, fontFamily: 'monospace' }}>{o.tracking_number}</span>

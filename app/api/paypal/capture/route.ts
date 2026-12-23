@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 import { sendOrderConfirmation } from '@/lib/notify'
+import { recordPaymentError, describePayPalError } from '@/lib/payment-log'
 
 function getPayPalAPI() {
   return process.env.PAYPAL_MODE === 'live'
@@ -36,8 +37,10 @@ async function getAccessToken() {
 }
 
 export async function POST(req: Request) {
+  let orderId: string | undefined
   try {
     const { paypal_order_id, order_id } = await req.json()
+    orderId = order_id
 
     if (!paypal_order_id || !order_id) {
       return NextResponse.json({ error: 'Missing paypal_order_id or order_id' }, { status: 400 })
@@ -58,7 +61,12 @@ export async function POST(req: Request) {
 
     if (!res.ok || data.status !== 'COMPLETED') {
       console.error('[PayPal] capture error:', JSON.stringify(data))
-      return NextResponse.json({ error: 'Payment capture failed' }, { status: 500 })
+      const reason = describePayPalError(data)
+      await recordPaymentError(order_id, `capture failed: ${reason}`)
+      // INSTRUMENT_DECLINED means the card/funding source was refused; PayPal
+      // lets the buyer pick another one, so tell the client it can restart.
+      const declined = Array.isArray(data?.details) && data.details.some((d: { issue?: string }) => d.issue === 'INSTRUMENT_DECLINED')
+      return NextResponse.json({ error: 'Payment capture failed', reason, declined }, { status: declined ? 422 : 500 })
     }
 
     // Update order in database
@@ -163,6 +171,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ success: true })
   } catch (err) {
     console.error('[PayPal] capture error:', err)
+    if (orderId) await recordPaymentError(orderId, `capture failed: ${err instanceof Error ? err.message : String(err)}`)
     return NextResponse.json({ error: err instanceof Error ? err.message : 'Something went wrong' }, { status: 500 })
   }
 }

@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { createServiceClient } from '@/lib/supabase/server'
+import { recordPaymentError, describePayPalError } from '@/lib/payment-log'
 
 function getPayPalAPI() {
   return process.env.PAYPAL_MODE === 'live'
@@ -37,8 +39,10 @@ async function getAccessToken() {
 }
 
 export async function POST(req: Request) {
+  let orderId: string | undefined
   try {
     const { order_id, total } = await req.json()
+    orderId = order_id
 
     console.log('[PayPal] create order - order_id:', order_id, 'total:', total, 'type:', typeof total)
 
@@ -74,12 +78,24 @@ export async function POST(req: Request) {
 
     if (!res.ok) {
       console.error('[PayPal] create order error:', JSON.stringify(data))
+      await recordPaymentError(order_id, `create failed: ${describePayPalError(data)}`)
       return NextResponse.json({ error: `PayPal error: ${JSON.stringify(data)}` }, { status: 500 })
+    }
+
+    // Keep the PayPal order id on our order so a stuck pending order can be
+    // looked up in the PayPal dashboard. Non-fatal: the payment must go on.
+    const { error: idErr } = await createServiceClient()
+      .from('cf_orders')
+      .update({ paypal_order_id: data.id })
+      .eq('id', order_id)
+    if (idErr) {
+      console.error('[PayPal] could not record paypal_order_id (run supabase/payment_attempts.sql):', idErr.message)
     }
 
     return NextResponse.json({ id: data.id })
   } catch (err) {
     console.error('[PayPal] create error:', err)
+    if (orderId) await recordPaymentError(orderId, `create failed: ${err instanceof Error ? err.message : String(err)}`)
     return NextResponse.json({ error: err instanceof Error ? err.message : 'Something went wrong' }, { status: 500 })
   }
 }
